@@ -57,7 +57,7 @@ class FutureLaptopManager(SmartCenterMixin, AutoRefreshMixin, StorageInsightsMix
         self.submit(title, callback, on_success)
     def build(self):
         # V1 builds its interface inside LaptopManager.__init__, not build().
-        self.title("AI Laptop Manager V2.5 Preview — Smart Control Center")
+        self.title("AI Laptop Manager V2.6 Preview — Sensor & Package Insights")
         self.geometry("1220x820")
         self.minsize(980, 650)
         parent = tk.Frame(self.notebook, bg=BG)
@@ -446,7 +446,7 @@ def bundled_self_test(result_file):
         window.update_idletasks()
         window.update()
         tabs = len(window.notebook.tabs())
-        if tabs < 10 or not window.auto_enabled.get() or not hasattr(window, "smart_tabs"):
+        if tabs < 10 or not window.auto_enabled.get() or not hasattr(window, "smart_tabs") or not hasattr(window, "sc_battery_provider") or not hasattr(window, "sc_winget_inventory"):
             raise RuntimeError("V2.4 tabs or refresh controls were not initialized")
         outcome = {"ok": True, "tabs": tabs, "refresh_interval": window.auto_interval.get()}
     except Exception as exc:
