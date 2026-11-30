@@ -160,9 +160,23 @@ def find_duplicates(folder, *, cancel=None, progress=None,
                 result["unreadable"] += 1
         if reason:
             break
-    groups = [
-        {"size": size, "sha256": digest, "paths": sorted(paths.values())}
-        for (size, digest), paths in found.items() if len(paths) > 1]
+    # On Windows, os.DirEntry.stat() can provide unreliable/missing inode
+    # identities for hard links. Recheck actual file identity before showing
+    # duplicate groups. Equal bytes in two names for ONE physical file must
+    # never be called two separately reclaimable copies.
+    groups = []
+    for (size, digest), paths in found.items():
+        distinct = []
+        for candidate in sorted(paths.values()):
+            try:
+                if any(os.path.samefile(candidate, prior) for prior in distinct):
+                    continue
+            except OSError:
+                result["unreadable"] += 1
+                continue
+            distinct.append(candidate)
+        if len(distinct) > 1:
+            groups.append({"size": size, "sha256": digest, "paths": distinct})
     groups.sort(key=lambda g: g["size"]*(len(g["paths"])-1), reverse=True)
     return {"groups": groups, "hashed_bytes": hashed,
             "files": result["files"], "unreadable": result["unreadable"],
