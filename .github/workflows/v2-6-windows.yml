@@ -1,0 +1,43 @@
+name: V2.6 Sensor and Package Insights Windows Build
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/sensor-package-insights-v2-6
+jobs:
+  windows-v26:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install 'pyinstaller>=6,<8'
+      - name: Unit tests, modules and GUI smoke test
+        run: |
+          python -m unittest discover -s tests -v
+          python -m py_compile app.py battery_telemetry.py winget_inventory.py power_center.py smart_engine.py smart_center_gui.py ai_laptop_manager_v2.py
+          python -c "from ai_laptop_manager_v2 import FutureLaptopManager; a=FutureLaptopManager(); a.update(); assert len(a.notebook.tabs())>=10; assert callable(a.sc_battery_provider); assert callable(a.sc_winget_inventory); a.destroy(); print('V2.6 Smart Center GUI passed')"
+      - name: Build Windows EXE
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name AI_Laptop_Manager_V2_6 ai_laptop_manager_v2.py
+      - name: Frozen GUI self-test
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'dist/AI_Laptop_Manager_V2_6.exe'
+          $report = Join-Path $env:RUNNER_TEMP 'v26-gui-selftest.json'
+          $p = Start-Process -FilePath $exe -ArgumentList @('--self-test', $report) -PassThru -Wait
+          if (-not (Test-Path $report)) { throw "Frozen app did not produce a GUI self-test report." }
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          if (-not $result.ok -or $p.ExitCode -ne 0 -or $result.tabs -lt 10) {
+            throw "Frozen GUI failed: $($result | ConvertTo-Json -Compress)"
+          }
+          Write-Host "V2.6 frozen GUI initialized $($result.tabs) tabs."
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: AI-Laptop-Manager-V2-6-Windows
+          path: dist/AI_Laptop_Manager_V2_6.exe
