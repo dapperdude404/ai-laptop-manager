@@ -14,13 +14,15 @@ import maintenance as m
 from smart_engine import profile_from_snapshot, advice, compare_profiles, validate_profile, profile_json
 from power_center import (diagnostic_snapshot, list_power_plans, read_power_blockers,
                           read_sleep_capabilities, change_power_plan, battery_report)
+from battery_telemetry import battery_provider_snapshot
+from winget_inventory import inspect_installed_packages
 from ui_compat import BG, SURFACE, SURFACE2, ACCENT, FG, MUTED, label, button
 
 class SmartCenterMixin:
     def add_smart_center(self):
         root = tk.Frame(self.notebook, bg=BG)
         self.notebook.add(root, text="Smart Control Center")
-        self.headline(root, "SMART CONTROL CENTER 2.5",
+        self.headline(root, "SMART CONTROL CENTER 2.6",
                       "Real measurements • Explainable recommendations • Undoable power plans • No cloud uploads")
         self.smart_tabs = ttk.Notebook(root)
         self.smart_tabs.pack(fill="both", expand=True, padx=10, pady=(4,10))
@@ -108,6 +110,7 @@ class SmartCenterMixin:
         button(row,"Sleep blockers",self.sc_power_blockers).pack(side="left",padx=6)
         button(row,"Sleep capabilities",self.sc_power_states).pack(side="left",padx=6)
         button(row,"Create battery report",self.sc_battery_report).pack(side="left",padx=6)
+        button(row,"Windows battery provider",self.sc_battery_provider).pack(side="left",padx=6)
         self.sc_power_text = self._sc_text(page,"Select Refresh power data. No power plan has been changed.")
         row2=self._sc_bar(page)
         label(row2,"Available power plans",color=ACCENT).pack(side="left",padx=(0,10))
@@ -147,6 +150,19 @@ class SmartCenterMixin:
                snapshot["explanation"], "",
                "Power reports may need administrator access. Change only one power plan at a time."]
         self._sc_write(self.sc_power_text,"\n".join(lines))
+
+    def sc_battery_provider(self):
+        self.job("Read Windows battery provider",battery_provider_snapshot,self.sc_show_battery_provider)
+
+    def sc_show_battery_provider(self, data):
+        summary=["WINDOWS BATTERY PROVIDER — READ-ONLY", "",data["provider"], "",
+                 "Capabilities (true means data was returned):"]
+        for name,available in data["capabilities"].items():
+            summary.append(f"  {name}: {'available' if available else 'not reported'}")
+        summary.extend(["", "Battery records (numeric fields only):",
+                        json.dumps(data["batteries"], indent=2),
+                        "", data["note"]])
+        self._sc_write(self.sc_power_text, "\n".join(summary))
 
     def sc_power_blockers(self):
         self.job("Query sleep blockers",read_power_blockers,
@@ -216,6 +232,7 @@ class SmartCenterMixin:
         bar=self._sc_bar(page)
         button(bar,"Load installed applications",self.sc_load_apps).pack(side="left")
         button(bar,"Open uninstall settings",self.sc_open_apps).pack(side="left",padx=6)
+        button(bar,"Inspect WinGet packages",self.sc_winget_inventory).pack(side="left",padx=6)
         self.sc_app_filter=tk.StringVar()
         label(bar,"Search:",color=MUTED).pack(side="left",padx=(12,3))
         entry=tk.Entry(bar,textvariable=self.sc_app_filter,bg=SURFACE2,fg=FG,
@@ -228,6 +245,32 @@ class SmartCenterMixin:
                             "Never manually delete Program Files or installer EXEs.",color=MUTED)
         self.sc_apps_note.pack(anchor="w",padx=10,pady=4)
         self.sc_app_data=[]
+
+    def sc_winget_inventory(self):
+        if not messagebox.askyesno("Inspect installed packages with WinGet",
+                "Run the read-only WinGet list command?\n\n"
+                "WinGet may consult configured package sources. "
+                "No applications will be installed or uninstalled."):
+            return
+        self.job("Read installed WinGet packages",inspect_installed_packages,
+                 self.sc_show_winget_inventory)
+
+    def sc_show_winget_inventory(self, payload):
+        window=tk.Toplevel(self)
+        window.title("Read-only WinGet Application Inventory")
+        window.geometry("1000x660")
+        window.configure(bg=BG)
+        text=tk.Text(window,bg=SURFACE,fg=FG,font=("Consolas",10),
+                     wrap="none",padx=12,pady=12)
+        vertical=ttk.Scrollbar(window,orient="vertical",command=text.yview)
+        text.configure(yscrollcommand=vertical.set)
+        vertical.pack(side="right",fill="y")
+        text.pack(fill="both",expand=True)
+        text.insert("end",payload["note"]+"\n\n")
+        text.insert("end",payload["command"]+"\n"
+                     "Exit code: "+str(payload["exit_code"])+"\n\n")
+        text.insert("end",payload["text"])
+        text.configure(state="disabled")
 
     def sc_load_apps(self):
         self.job("Inventory installed apps",m.installed_apps,self.sc_show_apps)
